@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "GalleryPhoto": {
+      "title": "GalleryPhoto",
+      "description": "Public construction documentation photo displayed in the Donasi Al-Barokah gallery across Web App and Android APK.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short descriptive title of the construction progress photo.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "caption": {
+          "type": "string",
+          "description": "Optional detailed note or description of the documented milestone.",
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "description": "Optional progress category label.",
+          "maxLength": 60
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Validated HTTPS URL pointing to the hosted photo (Firebase Storage, normalized Google Drive link, or direct HTTPS image).",
+          "minLength": 12,
+          "maxLength": 1000,
+          "pattern": "^https://.+"
+        },
+        "dateLabel": {
+          "type": "string",
+          "description": "Optional human-readable date label (e.g., 16 Des 2026).",
+          "maxLength": 40
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Visibility scope enforced in Firestore security rules.",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp recorded at creation."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator who published the photo.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["title", "imageUrl", "visibility", "createdAt", "createdBy"]
+    },
+    "DonasiConfig": {
+      "title": "DonasiConfig",
+      "description": "Public dynamic configuration for Donasi Al-Barokah (optional live QRIS URL override and optional Google Sheets Gallery CSV URL).",
+      "type": "object",
+      "properties": {
+        "qrisUrl": {
+          "type": "string",
+          "description": "Optional HTTPS URL overriding the bundled QRIS image.",
+          "maxLength": 1000,
+          "pattern": "^https://.+"
+        },
+        "gallerySheetCsvUrl": {
+          "type": "string",
+          "description": "Optional published Google Sheets CSV HTTPS URL providing additional gallery photo rows.",
+          "maxLength": 1000,
+          "pattern": "^https://docs\\.google\\.com/spreadsheets/.+"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Visibility scope enforced in Firestore security rules.",
+          "enum": ["public"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp recorded on create or update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator who last updated the config.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["visibility", "updatedAt", "updatedBy"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator directory managed solely in Firebase Console for delegated gallery management.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "description": "Administrative role marker.",
+          "enum": ["admin"]
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional display label for the administrator.",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when admin access was granted."
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/gallery_photos/{photoId}": {
+      "schema": {
+        "$ref": "#/entities/GalleryPhoto"
+      },
+      "description": "Public construction documentation gallery photos synced live to Web App and Android APK."
+    },
+    "/donasi_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/DonasiConfig"
+      },
+      "description": "Singleton public configuration document (/donasi_config/public) for live QRIS override and optional Google Sheets Gallery CSV URL."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Read-only admin membership records checked by Firestore rules for RBAC."
+    }
+  }
+}

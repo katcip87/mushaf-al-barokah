@@ -1,0 +1,10 @@
+{
+  "name": "Remix Mushaf Al-Barokah",
+  "description": "Aplikasi Al-Qur\u0027an Standar Bahriyyah 15 Baris Ayat Pojok, Al-Qur\u0027an \u0026 Terjemah, Barzanji, Doa Harian \u0026 Tahlil, Kalender Hijriah Jawa \u0026 Jadwal Sholat, serta Domasi Al-Barokah.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

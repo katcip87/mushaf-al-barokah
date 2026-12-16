@@ -1,0 +1,136 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3 & Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'katcipdevelop@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string
+        && url.size() >= 12
+        && url.size() <= 1000
+        && url.matches('^https://.+');
+    }
+
+    function isValidGoogleSheetUrl(url) {
+      return url is string
+        && url.size() >= 36
+        && url.size() <= 1000
+        && url.matches('^https://docs\\.google\\.com/spreadsheets/.+');
+    }
+
+    // Pillar 2: Standalone Validation Blueprint for GalleryPhoto (verbatim from firebase-blueprint.json)
+    function isValidGalleryPhoto(data, requireAuthMatch) {
+      return data.keys().hasAll(['title', 'imageUrl', 'visibility', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(['title', 'caption', 'category', 'imageUrl', 'dateLabel', 'visibility', 'createdAt', 'createdBy'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 300))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 60))
+        && isValidHttpsUrl(data.imageUrl)
+        && (!('dateLabel' in data) || (data.dateLabel is string && data.dateLabel.size() <= 40))
+        && data.visibility is string && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.createdBy is string && isValidId(data.createdBy)
+        && (!requireAuthMatch || data.createdBy == request.auth.uid);
+    }
+
+    // Pillar 2: Standalone Validation Blueprint for DonasiConfig (verbatim from firebase-blueprint.json)
+    function isValidDonasiConfig(data) {
+      return data.keys().hasAll(['visibility', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['qrisUrl', 'gallerySheetCsvUrl', 'visibility', 'updatedAt', 'updatedBy'])
+        && (!('qrisUrl' in data) || isValidHttpsUrl(data.qrisUrl))
+        && (!('gallerySheetCsvUrl' in data) || isValidGoogleSheetUrl(data.gallerySheetCsvUrl))
+        && data.visibility is string && data.visibility == 'public'
+        && data.updatedAt is timestamp && data.updatedAt == request.time
+        && data.updatedBy is string && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid;
+    }
+
+    // Public Construction Gallery Photos
+    match /gallery_photos/{photoId} {
+      allow get: if isValidId(photoId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isVerifiedUser()
+        && isValidId(photoId)
+        && isValidGalleryPhoto(incoming(), true)
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(photoId)
+        && isValidGalleryPhoto(incoming(), false)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && (
+          isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'category', 'imageUrl', 'dateLabel'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(photoId)
+        && isAdmin();
+    }
+
+    // Singleton Donasi Public Config (/donasi_config/public)
+    match /donasi_config/{configId} {
+      allow get: if configId == 'public' && (resource == null || existing().visibility == 'public');
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && configId == 'public'
+        && isValidDonasiConfig(incoming())
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && configId == 'public'
+        && isValidDonasiConfig(incoming())
+        && (
+          isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['qrisUrl', 'gallerySheetCsvUrl', 'visibility', 'updatedAt', 'updatedBy'])
+        );
+
+      allow delete: if false;
+    }
+
+    // Admin Directory (managed exclusively in Firebase Console; zero client writes)
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser()
+        && isValidId(adminId)
+        && (request.auth.uid == adminId || isBootstrapAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}

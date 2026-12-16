@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mushaf Al-Barokah</string>
+    <string name="title_activity_main">Mushaf Al-Barokah</string>
+    <string name="package_name">id.albarokah.mushaf</string>
+    <string name="custom_url_scheme">id.albarokah.mushaf</string>
+</resources>
