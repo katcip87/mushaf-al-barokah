@@ -27,7 +27,6 @@ import {
 import { MushafAyahModal } from './MushafAyahModal';
 import { AppOverlay } from '../utils/backNavigation';
 import {
-  buildEveryAyahUrl,
   DEFAULT_QARI_ID,
   extractOrderedVerseKeys,
   formatVerseLabel,
@@ -35,6 +34,7 @@ import {
   validateSurahAyahSearch,
 } from '../utils/mushafHelpers';
 import { fetchPageForVerseKey } from '../services/quranAyahDetail';
+import { resolveVerseAudio } from '../services/murotalAudio';
 
 interface QuranWord {
   id: number;
@@ -322,6 +322,8 @@ export const MushafView: React.FC<{
   const [pageAudioError, setPageAudioError] = useState<string>('');
   const [recitingVerseKey, setRecitingVerseKey] = useState<string | null>(null);
   const pageAudioRef = useRef<HTMLAudioElement | null>(null);
+  const pageAudioSrcRef = useRef<string>('');
+  const pagePlayTokenRef = useRef<number>(0);
   const pagePlaylistRef = useRef<string[]>([]);
 
   const [bookmarks, setBookmarks] = useState<number[]>(() => {
@@ -442,16 +444,20 @@ export const MushafView: React.FC<{
   }, [page, data, fontScale]);
 
   const stopPageAudio = useCallback(() => {
+    pagePlayTokenRef.current += 1;
     const audio = pageAudioRef.current;
     if (audio) {
       audio.onended = null;
       audio.onerror = null;
       audio.onplaying = null;
+      audio.ontimeupdate = null;
+      audio.onloadedmetadata = null;
       audio.pause();
       audio.currentTime = 0;
       audio.src = '';
       pageAudioRef.current = null;
     }
+    pageAudioSrcRef.current = '';
     pagePlaylistRef.current = [];
     setPageAudioStatus('idle');
     setPageAudioIndex(0);
@@ -523,59 +529,118 @@ export const MushafView: React.FC<{
   );
 
   const playVerseAtIndex = useCallback(
-    (index: number, playlist: string[], activeQariId: string) => {
+    async (index: number, playlist: string[], activeQariId: string) => {
       if (index < 0 || index >= playlist.length) {
         stopPageAudio();
         return;
       }
+
+      const token = ++pagePlayTokenRef.current;
       const verseKey = playlist[index];
-      const url = buildEveryAyahUrl(verseKey, activeQariId);
-      if (!url) {
-        playVerseAtIndex(index + 1, playlist, activeQariId);
-        return;
-      }
-
-      const prevAudio = pageAudioRef.current;
-      if (prevAudio) {
-        prevAudio.onended = null;
-        prevAudio.onerror = null;
-        prevAudio.onplaying = null;
-        prevAudio.pause();
-        prevAudio.src = '';
-      }
-
-      const audio = new Audio(url);
-      audio.preload = 'auto';
-      pageAudioRef.current = audio;
       setPageAudioIndex(index);
       setRecitingVerseKey(verseKey);
       setPageAudioStatus('loading');
       setPageAudioError('');
 
-      audio.onplaying = () => {
-        if (pageAudioRef.current !== audio) return;
-        setPageAudioStatus('playing');
-      };
-      audio.onended = () => {
-        if (pageAudioRef.current !== audio) return;
+      const resolved = await resolveVerseAudio(verseKey, activeQariId);
+      if (pagePlayTokenRef.current !== token) return;
+      if (!resolved) {
+        void playVerseAtIndex(index + 1, playlist, activeQariId);
+        return;
+      }
+
+      const { url, startSec, endSec } = resolved;
+      const hasWindow = typeof startSec === 'number' && typeof endSec === 'number';
+      const existingAudio = pageAudioRef.current;
+      const canReuse = Boolean(existingAudio && pageAudioSrcRef.current === url && hasWindow);
+
+      let audio: HTMLAudioElement;
+      if (canReuse && existingAudio) {
+        audio = existingAudio;
+        audio.onended = null;
+        audio.onerror = null;
+        audio.onplaying = null;
+        audio.ontimeupdate = null;
+        audio.onloadedmetadata = null;
+      } else {
+        if (existingAudio) {
+          existingAudio.onended = null;
+          existingAudio.onerror = null;
+          existingAudio.onplaying = null;
+          existingAudio.ontimeupdate = null;
+          existingAudio.onloadedmetadata = null;
+          existingAudio.pause();
+          existingAudio.src = '';
+        }
+        audio = new Audio(url);
+        audio.preload = 'auto';
+        pageAudioRef.current = audio;
+        pageAudioSrcRef.current = url;
+      }
+
+      const advanceNext = () => {
+        if (pagePlayTokenRef.current !== token || pageAudioRef.current !== audio) return;
+        audio.ontimeupdate = null;
         if (index + 1 < playlist.length) {
-          playVerseAtIndex(index + 1, playlist, activeQariId);
+          void playVerseAtIndex(index + 1, playlist, activeQariId);
         } else {
           // Selesai seluruh ayat pada halaman ini — berhenti otomatis
           stopPageAudio();
         }
       };
+
+      const startPlayback = () => {
+        if (pagePlayTokenRef.current !== token || pageAudioRef.current !== audio) return;
+        if (hasWindow && typeof startSec === 'number') {
+          if (!canReuse || Math.abs(audio.currentTime - startSec) > 0.65) {
+            try {
+              audio.currentTime = startSec;
+            } catch {
+              // Ignore seek error before metadata ready
+            }
+          }
+        }
+        if (hasWindow && typeof endSec === 'number') {
+          audio.ontimeupdate = () => {
+            if (pagePlayTokenRef.current !== token || pageAudioRef.current !== audio) return;
+            if (audio.currentTime >= endSec - 0.05) {
+              advanceNext();
+            }
+          };
+        }
+        if (!audio.paused) {
+          setPageAudioStatus('playing');
+          return;
+        }
+        audio.play().catch(() => {
+          if (pagePlayTokenRef.current !== token || pageAudioRef.current !== audio) return;
+          stopPageAudio();
+          setPageAudioError('Browser memblokir pemutaran otomatis. Ketuk tombol Putar lagi.');
+        });
+      };
+
+      audio.onplaying = () => {
+        if (pagePlayTokenRef.current !== token || pageAudioRef.current !== audio) return;
+        setPageAudioStatus('playing');
+      };
+      audio.onended = () => {
+        advanceNext();
+      };
       audio.onerror = () => {
-        if (pageAudioRef.current !== audio) return;
+        if (pagePlayTokenRef.current !== token || pageAudioRef.current !== audio) return;
         stopPageAudio();
         setPageAudioError('Gagal memutar murotal halaman. Periksa koneksi internet Anda.');
       };
 
-      audio.play().catch(() => {
-        if (pageAudioRef.current !== audio) return;
-        stopPageAudio();
-        setPageAudioError('Browser memblokir pemutaran otomatis. Ketuk tombol Putar lagi.');
-      });
+      if (hasWindow && !canReuse && audio.readyState < 1) {
+        audio.onloadedmetadata = () => {
+          audio.onloadedmetadata = null;
+          startPlayback();
+        };
+        audio.load();
+      } else {
+        startPlayback();
+      }
     },
     [stopPageAudio]
   );

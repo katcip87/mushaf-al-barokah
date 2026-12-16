@@ -2,11 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildEveryAyahUrl,
+  buildMp3QuranTimingUrl,
   extractOrderedVerseKeys,
   formatVerseLabel,
   parseVerseKey,
+  QARI_OPTIONS,
   validateSurahAyahSearch,
 } from './mushafHelpers';
+
+test('QARI_OPTIONS contains only Syaikh Mishary Rasyid Alafasy, Syaikh Alaa Aqel, and Syaikh Abdurrahman Elossy', () => {
+  assert.deepEqual(
+    QARI_OPTIONS.map((q) => q.id),
+    ['alafasy', 'alaa_aqel', 'abdurrahman_elossy']
+  );
+  assert.equal(QARI_OPTIONS[0].label, 'Syaikh Mishary Rasyid Alafasy');
+  assert.equal(QARI_OPTIONS[1].label, 'Syaikh Alaa Aqel');
+  assert.equal(QARI_OPTIONS[2].label, 'Syaikh Abdurrahman Elossy');
+});
 
 test('parseVerseKey validates surah and ayah bounds accurately', () => {
   assert.deepEqual(parseVerseKey('1:1'), { surah: 1, ayah: 1 });
@@ -18,18 +30,22 @@ test('parseVerseKey validates surah and ayah bounds accurately', () => {
   assert.equal(parseVerseKey('invalid'), null);
 });
 
-test('buildEveryAyahUrl formats zero-padded 6-digit MP3 URLs', () => {
+test('buildEveryAyahUrl formats verified URLs for Mishary, Alaa Aqel, and Abdurrahman Elossy', () => {
   assert.equal(
     buildEveryAyahUrl('1:1', 'alafasy'),
     'https://everyayah.com/data/Alafasy_128kbps/001001.mp3'
   );
   assert.equal(
-    buildEveryAyahUrl('2:255', 'husary'),
-    'https://everyayah.com/data/Husary_128kbps/002255.mp3'
+    buildEveryAyahUrl('2:255', 'alaa_aqel'),
+    'https://archive.org/download/quran-ayah-by-ayah-alaa-aqel/000_full_quran.zip/002255.mp3'
   );
   assert.equal(
-    buildEveryAyahUrl('114:6', 'abdul_basit'),
-    'https://everyayah.com/data/Abdul_Basit_Murattal_192kbps/114006.mp3'
+    buildEveryAyahUrl('114:6', 'abdurrahman_elossy'),
+    'https://cdn.mp3quran.net/audio/abdulrahman-oosi/r1/114.mp3'
+  );
+  assert.equal(
+    buildMp3QuranTimingUrl(2, 225),
+    'https://www.mp3quran.net/api/v3/ayat_timing?surah=2&read=225'
   );
   assert.equal(buildEveryAyahUrl('999:1', 'alafasy'), null);
 });

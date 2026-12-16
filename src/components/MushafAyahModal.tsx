@@ -11,8 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { AyahDetailData, fetchAyahDetail } from '../services/quranAyahDetail';
+import { resolveVerseAudio } from '../services/murotalAudio';
 import {
-  buildEveryAyahUrl,
   formatVerseLabel,
   getQariById,
   QARI_OPTIONS,
@@ -45,12 +45,14 @@ export const MushafAyahModal: React.FC<MushafAyahModalProps> = ({
 
   // Single-ayah audio state
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playTokenRef = useRef<number>(0);
   const [audioStatus, setAudioStatus] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
   const [audioError, setAudioError] = useState('');
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
   const stopAudio = useCallback(() => {
+    playTokenRef.current += 1;
     const audio = audioRef.current;
     if (audio) {
       audio.onended = null;
@@ -100,19 +102,7 @@ export const MushafAyahModal: React.FC<MushafAyahModalProps> = ({
     };
   }, [verseKey, reloadTick]);
 
-  const getCandidateAudioUrls = useCallback((): string[] => {
-    const urls: string[] = [];
-    const primary = buildEveryAyahUrl(verseKey, qariId);
-    if (primary) urls.push(primary);
-    const qari = getQariById(qariId);
-    const eqUrl = detail?.audioByQari?.[qari.equranKey];
-    if (eqUrl && !urls.includes(eqUrl)) urls.push(eqUrl);
-    const anyEq = detail?.audioByQari ? Object.values(detail.audioByQari)[0] : undefined;
-    if (anyEq && !urls.includes(anyEq)) urls.push(anyEq);
-    return urls;
-  }, [verseKey, qariId, detail]);
-
-  const handleTogglePlay = useCallback(() => {
+  const handleTogglePlay = useCallback(async () => {
     setAudioError('');
     const existing = audioRef.current;
 
@@ -134,62 +124,126 @@ export const MushafAyahModal: React.FC<MushafAyahModalProps> = ({
       return;
     }
 
-    const candidates = getCandidateAudioUrls();
+    stopAudio();
+    const token = ++playTokenRef.current;
+    setAudioStatus('loading');
+
+    const resolved = await resolveVerseAudio(verseKey, qariId);
+    if (playTokenRef.current !== token) return;
+
+    const candidates: Array<{ url: string; startSec?: number; endSec?: number }> = [];
+    if (resolved) candidates.push(resolved);
+    const qari = getQariById(qariId);
+    if (qari.equranKey) {
+      const eqUrl = detail?.audioByQari?.[qari.equranKey];
+      if (eqUrl && !candidates.some((c) => c.url === eqUrl)) {
+        candidates.push({ url: eqUrl });
+      }
+    }
+
     if (candidates.length === 0) {
+      setAudioStatus('idle');
       setAudioError('Sumber audio untuk ayat ini tidak tersedia.');
       return;
     }
 
-    let urlIndex = 0;
     const playCandidate = (idx: number) => {
-      stopAudio();
-      const audio = new Audio(candidates[idx]);
+      if (playTokenRef.current !== token) return;
+      const item = candidates[idx];
+      const prev = audioRef.current;
+      if (prev) {
+        prev.onended = null;
+        prev.onerror = null;
+        prev.ontimeupdate = null;
+        prev.onloadedmetadata = null;
+        prev.onplaying = null;
+        prev.pause();
+        prev.src = '';
+      }
+
+      const audio = new Audio(item.url);
       audio.preload = 'auto';
       audioRef.current = audio;
       setAudioStatus('loading');
 
+      const hasWindow = typeof item.startSec === 'number' && typeof item.endSec === 'number';
+      const segStart = item.startSec ?? 0;
+      const segEnd = item.endSec ?? 0;
+
+      if (hasWindow) {
+        setDuration(Math.max(0, segEnd - segStart));
+        setCurrentTime(0);
+      }
+
+      const startPlay = () => {
+        if (playTokenRef.current !== token || audioRef.current !== audio) return;
+        if (hasWindow) {
+          try {
+            audio.currentTime = segStart;
+          } catch {
+            // Ignore seek failure
+          }
+        }
+        audio.play().catch(() => {
+          if (playTokenRef.current !== token || audioRef.current !== audio) return;
+          if (idx + 1 < candidates.length) {
+            playCandidate(idx + 1);
+          } else {
+            stopAudio();
+            setAudioError('Audio tidak dapat diputar otomatis. Silakan coba lagi.');
+          }
+        });
+      };
+
       audio.onloadedmetadata = () => {
-        if (audioRef.current !== audio) return;
-        setDuration(Number.isFinite(audio.duration) ? audio.duration : 0);
+        if (playTokenRef.current !== token || audioRef.current !== audio) return;
+        if (hasWindow) {
+          setDuration(Math.max(0, segEnd - segStart));
+          startPlay();
+        } else {
+          setDuration(Number.isFinite(audio.duration) ? audio.duration : 0);
+        }
       };
       audio.ontimeupdate = () => {
-        if (audioRef.current !== audio) return;
-        setCurrentTime(audio.currentTime);
+        if (playTokenRef.current !== token || audioRef.current !== audio) return;
+        if (hasWindow) {
+          const rel = Math.max(0, audio.currentTime - segStart);
+          setCurrentTime(Math.min(rel, Math.max(0, segEnd - segStart)));
+          if (audio.currentTime >= segEnd - 0.04) {
+            stopAudio();
+          }
+        } else {
+          setCurrentTime(audio.currentTime);
+        }
       };
       audio.onplaying = () => {
-        if (audioRef.current !== audio) return;
+        if (playTokenRef.current !== token || audioRef.current !== audio) return;
         setAudioStatus('playing');
       };
       audio.onended = () => {
-        if (audioRef.current !== audio) return;
+        if (playTokenRef.current !== token || audioRef.current !== audio) return;
         setAudioStatus('idle');
         setCurrentTime(0);
       };
       audio.onerror = () => {
-        if (audioRef.current !== audio) return;
+        if (playTokenRef.current !== token || audioRef.current !== audio) return;
         if (idx + 1 < candidates.length) {
-          urlIndex = idx + 1;
-          playCandidate(urlIndex);
+          playCandidate(idx + 1);
         } else {
           stopAudio();
           setAudioError('Gagal memutar murotal ayat. Periksa koneksi internet Anda.');
         }
       };
 
-      audio.play().catch(() => {
-        if (audioRef.current !== audio) return;
-        if (idx + 1 < candidates.length) {
-          urlIndex = idx + 1;
-          playCandidate(urlIndex);
-        } else {
-          stopAudio();
-          setAudioError('Audio tidak dapat diputar otomatis. Silakan coba lagi.');
-        }
-      });
+      if (hasWindow && audio.readyState < 1) {
+        audio.load();
+      } else {
+        startPlay();
+      }
     };
 
-    playCandidate(urlIndex);
-  }, [audioStatus, getCandidateAudioUrls, stopAudio]);
+    playCandidate(0);
+  }, [audioStatus, verseKey, qariId, detail, stopAudio]);
 
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 

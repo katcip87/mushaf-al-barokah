@@ -1,36 +1,38 @@
 import { SURAH_META, SurahMeta } from '../data/surahMeta';
 
+export type QariPlaybackType = 'per-ayah' | 'surah-timed';
+
 export interface QariOption {
   id: string;
   label: string;
-  everyAyahFolder: string;
-  equranKey: string;
+  playbackType: QariPlaybackType;
+  everyAyahFolder?: string;
+  ayahAudioBaseUrl?: string;
+  surahAudioBaseUrl?: string;
+  mp3QuranReadId?: number;
+  equranKey?: string;
 }
 
 export const QARI_OPTIONS: QariOption[] = [
   {
     id: 'alafasy',
-    label: 'Syaikh Mishary R. Alafasy',
+    label: 'Syaikh Mishary Rasyid Alafasy',
+    playbackType: 'per-ayah',
     everyAyahFolder: 'Alafasy_128kbps',
     equranKey: '05',
   },
   {
-    id: 'abdul_basit',
-    label: 'Syaikh Abdul Basit (Murattal)',
-    everyAyahFolder: 'Abdul_Basit_Murattal_192kbps',
-    equranKey: '01',
+    id: 'alaa_aqel',
+    label: 'Syaikh Alaa Aqel',
+    playbackType: 'per-ayah',
+    ayahAudioBaseUrl: 'https://archive.org/download/quran-ayah-by-ayah-alaa-aqel/000_full_quran.zip',
   },
   {
-    id: 'sudais',
-    label: 'Syaikh Abdurrahman As-Sudais',
-    everyAyahFolder: 'Abdurrahmaan_As-Sudais_192kbps',
-    equranKey: '03',
-  },
-  {
-    id: 'husary',
-    label: 'Syaikh Mahmoud K. Al-Husary',
-    everyAyahFolder: 'Husary_128kbps',
-    equranKey: '02',
+    id: 'abdurrahman_elossy',
+    label: 'Syaikh Abdurrahman Elossy',
+    playbackType: 'surah-timed',
+    surahAudioBaseUrl: 'https://cdn.mp3quran.net/audio/abdulrahman-oosi/r1',
+    mp3QuranReadId: 225,
   },
 ];
 
@@ -53,8 +55,9 @@ export function parseVerseKey(verseKey: string): { surah: number; ayah: number }
 }
 
 /**
- * Membangun URL MP3 murotal per ayat dari EveryAyah (publik, stabil, cocok untuk Web & Android WebView).
- * Format: https://everyayah.com/data/{folder}/{SSS}{AAA}.mp3
+ * Membangun URL MP3 murotal untuk Qari terpilih:
+ * - per-ayah (Mishary Rasyid Alafasy & Alaa Aqel): {base}/{SSS}{AAA}.mp3
+ * - surah-timed (Abdurrahman Elossy): {surahBase}/{SSS}.mp3 (dipasangkan dengan timestamp ayat mp3quran.net)
  */
 export function buildEveryAyahUrl(verseKey: string, qariId: string = DEFAULT_QARI_ID): string | null {
   const parsed = parseVerseKey(verseKey);
@@ -62,7 +65,21 @@ export function buildEveryAyahUrl(verseKey: string, qariId: string = DEFAULT_QAR
   const qari = getQariById(qariId);
   const sss = String(parsed.surah).padStart(3, '0');
   const aaa = String(parsed.ayah).padStart(3, '0');
-  return `https://everyayah.com/data/${qari.everyAyahFolder}/${sss}${aaa}.mp3`;
+
+  if (qari.playbackType === 'surah-timed' && qari.surahAudioBaseUrl) {
+    return `${qari.surahAudioBaseUrl}/${sss}.mp3`;
+  }
+  if (qari.ayahAudioBaseUrl) {
+    return `${qari.ayahAudioBaseUrl}/${sss}${aaa}.mp3`;
+  }
+  if (qari.everyAyahFolder) {
+    return `https://everyayah.com/data/${qari.everyAyahFolder}/${sss}${aaa}.mp3`;
+  }
+  return null;
+}
+
+export function buildMp3QuranTimingUrl(surah: number, readId: number): string {
+  return `https://www.mp3quran.net/api/v3/ayat_timing?surah=${surah}&read=${readId}`;
 }
 
 export interface LineWithWordsLike {
