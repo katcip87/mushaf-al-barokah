@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+firebase-applet-config.json
+android/app/src/main/assets/public/
+

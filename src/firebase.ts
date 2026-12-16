@@ -7,11 +7,63 @@ import {
   initializeFirestore,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
-import firebaseConfig from '../firebase-applet-config.json';
 
+interface FirebaseClientConfig {
+  projectId: string;
+  appId: string;
+  apiKey: string;
+  authDomain: string;
+  firestoreDatabaseId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+}
+
+// Optional local fallback (present in AI Studio workspace, excluded from GitHub via .gitignore)
+const localConfigModules = import.meta.glob<{ default?: Partial<FirebaseClientConfig> }>(
+  '../firebase-applet-config.json',
+  { eager: true },
+);
+const localConfig: Partial<FirebaseClientConfig> =
+  Object.values(localConfigModules)[0]?.default ?? {};
+
+const env = import.meta.env as Record<string, string | undefined>;
+
+const firebaseConfig: FirebaseClientConfig = {
+  apiKey: env.VITE_FIREBASE_API_KEY?.trim() || localConfig.apiKey?.trim() || '',
+  authDomain:
+    env.VITE_FIREBASE_AUTH_DOMAIN?.trim() ||
+    localConfig.authDomain ||
+    'mushafal-barokah.firebaseapp.com',
+  projectId:
+    env.VITE_FIREBASE_PROJECT_ID?.trim() ||
+    localConfig.projectId ||
+    'mushafal-barokah',
+  storageBucket:
+    env.VITE_FIREBASE_STORAGE_BUCKET?.trim() ||
+    localConfig.storageBucket ||
+    'mushafal-barokah.firebasestorage.app',
+  messagingSenderId:
+    env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() ||
+    localConfig.messagingSenderId ||
+    '311357616032',
+  appId:
+    env.VITE_FIREBASE_APP_ID?.trim() ||
+    localConfig.appId ||
+    '1:311357616032:web:d032f799d95982d4edbec5',
+  firestoreDatabaseId:
+    env.VITE_FIREBASE_DATABASE_ID?.trim() ||
+    localConfig.firestoreDatabaseId ||
+    'ai-studio-remixmushafalbar-72bd0c20-4f9b-48ae-841d-5c8b637f6458',
+};
+
+export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey);
 export const BOOTSTRAP_ADMIN_EMAIL = 'katcipdevelop@gmail.com';
 
-const app = initializeApp(firebaseConfig);
+const app = initializeApp(
+  isFirebaseConfigured
+    ? firebaseConfig
+    : { ...firebaseConfig, apiKey: 'unconfigured-offline-mode' },
+);
 
 // CRITICAL: Always pass firebaseConfig.firestoreDatabaseId explicitly.
 // Force long-polling to avoid 10-second WebChannel streaming stalls in preview iframes,
@@ -87,7 +139,7 @@ export function handleFirestoreError(
 let connectionTested = false;
 
 export async function testConnection(): Promise<void> {
-  if (connectionTested) return;
+  if (connectionTested || !isFirebaseConfigured) return;
   connectionTested = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
